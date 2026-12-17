@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/activationpanel.tsx","./src/components/effectcontrols.tsx","./src/components/systemtelemetry.tsx","./src/components/videostage.tsx","./src/components/virtualcamguide.tsx","./src/hooks/usekurostream.ts","./src/services/api.ts","./src/types/kuro.ts"],"version":"5.8.3"}
