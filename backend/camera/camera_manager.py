@@ -22,21 +22,19 @@ class CameraManager:
         self._actual_width = 0
         self._actual_height = 0
         self._connected = False
+        self._fail_count = 0
 
     @property
     def is_connected(self) -> bool:
-        with self._lock:
-            return self._connected and self._cap is not None and self._cap.isOpened()
+        return self._connected
 
     @property
     def current_index(self) -> int:
-        with self._lock:
-            return self._camera_index
+        return self._camera_index
 
     @property
     def resolution(self) -> tuple[int, int]:
-        with self._lock:
-            return (self._actual_width, self._actual_height)
+        return (self._actual_width, self._actual_height)
 
     def _open_capture(self, index: int) -> cv2.VideoCapture:
         if platform.system() == "Windows":
@@ -82,10 +80,12 @@ class CameraManager:
                 return False, None
             ok, frame = self._cap.read()
             if not ok or frame is None:
+                self._fail_count += 1
+                if self._fail_count > 60:      # ~2 s of failed reads
+                    self._connected = False
                 return False, None
-            # Mirror horizontally for natural webcam interaction
-            frame = cv2.flip(frame, 1)
-            return True, frame
+            self._fail_count = 0
+            self._connected = True
 
     def list_cameras(self, max_index: int = 4) -> list[dict[str, Any]]:
         cameras: list[dict[str, Any]] = []
