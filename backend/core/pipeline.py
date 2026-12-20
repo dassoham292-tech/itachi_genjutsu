@@ -5,7 +5,7 @@ import time
 from typing import Any
 import cv2
 import numpy as np
-
+import queue
 from backend.camera.camera_manager import CameraManager
 from backend.config import CROWS_SPRITES_DIR, FEATHERS_DIR, AppConfig, config as default_config
 from backend.core.effect_controller import ACTIVE_EFFECT_STATES, DisintegrationController
@@ -79,7 +79,7 @@ class VideoPipeline:
             landmarks_px=[],
         )
         self._frame_seq: int = 0
-        self._manual_trigger_requested = False
+        self._commands: "queue.SimpleQueue[str]" = queue.SimpleQueue()
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -127,32 +127,33 @@ class VideoPipeline:
             if self._cfg.enable_virtual_cam:
                 self.virtual_cam.start(w, h, self._cfg.target_fps)
             self.segmenter.reset_temporal_state()
-            self.compositor.reset()
-            self.state_manager.set_state(
-                AppState.DETECTING_GESTURE
-                if self.state_manager.gesture_enabled
-                else AppState.CAMERA_READY
-            )
+            self.segmenter.reset_temporal_state()
+            self._commands.put("reset")   # controller.reset() also clears the compositor and sets state
+            return True
             return True
         self.state_manager.set_state(AppState.ERROR, error=f"Failed to open camera {index}")
         return False
 
     def trigger_effect(self) -> bool:
-        if not self.controller.can_trigger():
+        if not self.segmenter.is_ready or not self.controller.can_trigger():
             return False
-        with self._frame_lock:
-            frame = self._latest_frame.copy() if self._latest_frame is not None else None
-            mask = self._latest_mask.copy() if self._latest_mask is not None else None
-
-        if frame is not None:
-            return self.controller.trigger(frame, mask)
-        self._manual_trigger_requested = True
+        self._commands.put("trigger")
         return True
 
     def reset_effect(self) -> None:
-        self._manual_trigger_requested = False
-        self.gesture_detector.reset()
-        self.controller.reset()
+        self._commands.put("reset")
+
+    def _drain_commands(self, frame, mask) -> None:
+        while True:
+            try:
+                cmd = self._commands.get_nowait()
+            except queue.Empty:
+                return
+            if cmd == "trigger" and frame is not None:
+                self.controller.trigger(frame, mask)
+            elif cmd == "reset":
+                self.gesture_detector.reset()
+                self.controller.reset()
 
     def set_gesture_enabled(self, enabled: bool) -> None:
         self.state_manager.gesture_enabled = enabled
@@ -238,69 +239,73 @@ class VideoPipeline:
 
         while not self._stop_event.is_set():
             t0 = self.perf.start_frame()
-            ok, frame = self.camera.read()
-            if not ok or frame is None:
-                time.sleep(0.03)
-                continue
-
-            frame_counter += 1
-            state = self.state_manager.state
-
-            # Skip heavy segmentation after disintegration finishes
-            person_mask: np.ndarray | None = None
-            if state not in (AppState.COMPLETED, AppState.FLOCK_DEPARTURE):
-                person_mask = self.segmenter.segment(frame)
-
-            # Handle deferred manual trigger
-            if self._manual_trigger_requested:
-                self._manual_trigger_requested = False
-                self.controller.trigger(frame, person_mask)
+            try:
+                ok, frame = self.camera.read()
+                if not ok or frame is None:
+                    time.sleep(0.03)
+                    continue
+    
+                frame_counter += 1
                 state = self.state_manager.state
-
-            # Gesture recognition only when idle/detecting and enabled
-            gesture_res = GestureResult(
-                detected=False,
-                confidence=0.0,
-                hold_progress=0.0,
-                triggered=False,
-                hands_visible=0,
-                reason="Effect active" if state in ACTIVE_EFFECT_STATES else "Gesture paused",
-                landmarks_px=[],
-            )
-            if (
-                self.state_manager.gesture_enabled
-                and state in (AppState.CAMERA_READY, AppState.DETECTING_GESTURE, AppState.RAM_DETECTED)
-            ):
-                gesture_res = self._latest_gesture
-                # Run every frame unless latency spikes, then skip alternate frames
-                if self.perf.latency_ms < 35.0 or (frame_counter % 2 == 0):
-                    gesture_res = self.gesture_detector.detect(frame)
-                    if gesture_res.triggered:
-                        self.controller.trigger(frame, person_mask)
-                    elif gesture_res.detected:
-                        self.state_manager.set_state(AppState.RAM_DETECTED)
-                    elif state == AppState.RAM_DETECTED:
-                        self.state_manager.set_state(AppState.DETECTING_GESTURE)
-
-            output = self.controller.process_frame(frame, person_mask)
-
-            if (
-                self.state_manager.gesture_enabled
-                and self.state_manager.state in (AppState.DETECTING_GESTURE, AppState.RAM_DETECTED)
-                and gesture_res.landmarks_px
-            ):
-                self._draw_hand_overlay(output, gesture_res)
-
-            self.virtual_cam.send(output)
-            jpeg = self._encode_preview(output)
-
-            with self._frame_lock:
-                self._latest_frame = frame
-                self._latest_mask = person_mask
-                self._latest_gesture = gesture_res
-                if jpeg is not None:
-                    self._latest_jpeg = jpeg
-                    self._frame_seq += 1
+    
+                # Skip heavy segmentation after disintegration finishes
+                person_mask: np.ndarray | None = None
+                if state not in (AppState.COMPLETED, AppState.FLOCK_DEPARTURE):
+                    person_mask = self.segmenter.segment(frame)
+    
+                # Handle deferred manual trigger
+                self._drain_commands(frame, person_mask)
+                state = self.state_manager.state
+    
+                # Gesture recognition only when idle/detecting and enabled
+                gesture_res = GestureResult(
+                    detected=False,
+                    confidence=0.0,
+                    hold_progress=0.0,
+                    triggered=False,
+                    hands_visible=0,
+                    reason="Effect active" if state in ACTIVE_EFFECT_STATES else "Gesture paused",
+                    landmarks_px=[],
+                )
+                if (
+                    self.state_manager.gesture_enabled
+                    and state in (AppState.CAMERA_READY, AppState.DETECTING_GESTURE, AppState.RAM_DETECTED)
+                ):
+                    gesture_res = self._latest_gesture
+                    # Run every frame unless latency spikes, then skip alternate frames
+                    if self.perf.latency_ms < 35.0 or (frame_counter % 2 == 0):
+                        gesture_res = self.gesture_detector.detect(frame)
+                        if gesture_res.triggered:
+                            self.controller.trigger(frame, person_mask)
+                        elif gesture_res.detected:
+                            self.state_manager.set_state(AppState.RAM_DETECTED)
+                        elif state == AppState.RAM_DETECTED:
+                            self.state_manager.set_state(AppState.DETECTING_GESTURE)
+    
+                output = self.controller.process_frame(frame, person_mask)
+    
+                if (
+                    self.state_manager.gesture_enabled
+                    and self.state_manager.state in (AppState.DETECTING_GESTURE, AppState.RAM_DETECTED)
+                    and gesture_res.landmarks_px
+                ):
+                    self._draw_hand_overlay(output, gesture_res)
+    
+                self.virtual_cam.send(output)
+                jpeg = self._encode_preview(output)
+    
+                with self._frame_lock:
+                    self._latest_frame = frame
+                    self._latest_mask = person_mask
+                    self._latest_gesture = gesture_res
+                    if jpeg is not None:
+                        self._latest_jpeg = jpeg
+                        self._frame_seq += 1
+            except Exception:
+                logger.exception("Pipeline frame failed")
+                self.state_manager.set_state(AppState.ERROR, error="Pipeline error. Press reset.")
+                time.sleep(0.1)
+                continue
 
             self.perf.end_frame(t0)
 
