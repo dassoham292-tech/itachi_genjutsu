@@ -49,6 +49,8 @@ def select_camera(
 
 @router.post("/effect/trigger", response_model=ActionResponse)
 def trigger_effect(pipeline: VideoPipeline = Depends(get_pipeline)) -> ActionResponse:
+    if not pipeline.segmenter.is_ready:
+        raise HTTPException(503, detail=pipeline.segmenter.error or "Segmentation model not ready")
     ok = pipeline.trigger_effect()
     if not ok:
         raise HTTPException(
