@@ -122,6 +122,8 @@ class RamGestureDetector:
         rng_ext = cls._finger_extension_ratio(raised_lm, cls.RING_PIP, cls.RING_TIP)
         pnk_ext = cls._finger_extension_ratio(raised_lm, cls.PINKY_PIP, cls.PINKY_TIP)
 
+        if idx_ext <= 1.15 or mid_ext <= 1.15:
+            return 0.0, "Raise index and middle fingers"
         raised_score = 0.0
         if idx_ext > 1.15:
             raised_score += 0.25
