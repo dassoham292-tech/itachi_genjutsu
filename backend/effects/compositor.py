@@ -27,26 +27,20 @@ class BackgroundCompositor:
     def reset(self) -> None:
         self._clean_bg = None
         self._bg_is_clean = False
+        self._running_bg = None
+        self._bg_seen_mask = None
 
-    def update_background_estimate(self, frame_bgr: np.ndarray, person_mask: np.ndarray | None) -> None:
-        """
-        Continuously update a running background model using ONLY pixels confirmed
-        outside the person mask, tracking which pixels have actually been observed.
-        """
+    def update_background_estimate(self, frame_bgr, person_mask):
+        if person_mask is None:
+            return          # no mask = we can't tell person from background
         h, w = frame_bgr.shape[:2]
         if self._running_bg is None or self._running_bg.shape != frame_bgr.shape:
             self._running_bg = frame_bgr.astype(np.float32)
-            if person_mask is None:
-                self._bg_seen_mask = np.ones((h, w), dtype=bool)
-            else:
-                self._bg_seen_mask = person_mask < 0.08
+            self._bg_seen_mask = person_mask < 0.08
             return
 
         assert self._bg_seen_mask is not None
-        if person_mask is None:
-            cv2.accumulateWeighted(frame_bgr, self._running_bg, 0.05)
-            self._bg_seen_mask[:] = True
-            return
+        
 
         # Exclude a generous margin around any foreground pixel so hair/shirt edges never pollute _running_bg
         fg_near = cv2.dilate((person_mask > 0.04).astype(np.uint8), np.ones((25, 25), np.uint8), iterations=1)
