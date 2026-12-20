@@ -65,3 +65,9 @@ def test_two_distant_open_hands_rejected() -> None:
     detected, confidence, _ = RamGestureDetector.evaluate_landmarks([hand_a, hand_b])
     assert detected is False
     assert confidence < 0.70
+    
+def test_two_fists_rejected() -> None:
+    a = _make_hand((0.50, 0.72), (False,) * 4)
+    b = _make_hand((0.52, 0.64), (False,) * 4)
+    detected, confidence, _ = RamGestureDetector.evaluate_landmarks([a, b])
+    assert detected is False
