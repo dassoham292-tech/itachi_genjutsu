@@ -23,7 +23,7 @@ class AppConfig(BaseSettings):
     enable_virtual_cam: bool = True
     gesture_hold_seconds: float = 1.0
     gesture_cooldown_seconds: float = 2.5
-
+    allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     hand_landmarker_model: str = str(MODELS_DIR / "hand_landmarker.task")
     selfie_segmenter_model: str = str(MODELS_DIR / "selfie_segmenter.tflite")
 
