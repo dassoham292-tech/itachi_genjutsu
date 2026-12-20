@@ -64,17 +64,14 @@ class DisintegrationController:
     ) -> bool:
         if not self.can_trigger():
             return False
+        if person_mask is None:
+            logger.warning("Trigger refused: no segmentation mask available")
+            return False
 
         ts = time.monotonic() if now is None else now
         self._state_mgr.set_state(AppState.BACKGROUND_CAPTURE)
         self._clean_bg_captured = self._compositor.capture_clean_background(frame_bgr, person_mask)
 
-        # Fallback mask if segmentation returned None (e.g., model missing)
-        if person_mask is None:
-            h, w = frame_bgr.shape[:2]
-            fallback = np.zeros((h, w), dtype=np.float32)
-            fallback[int(h * 0.12) : int(h * 0.95), int(w * 0.25) : int(w * 0.75)] = 1.0
-            person_mask = fallback
 
         self._disintegration.prepare(person_mask)
         self._crows.clear()
