@@ -9,8 +9,19 @@ from backend.api.routes import router as api_router
 from backend.api.websocket import ws_router
 from backend.config import config
 from backend.core.pipeline import VideoPipeline
+from fastapi.responses import JSONResponse
 
+    # ... inside create_app, after `app = FastAPI(...)`:
+    allowed = set(config.allowed_origins)
 
+    @app.middleware("http")
+    async def block_foreign_origins(request, call_next):
+        origin = request.headers.get("origin")
+        if origin is not None and origin not in allowed:
+            return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+        return await call_next(request)
+
+   
 def create_app(auto_open_camera: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -30,10 +41,9 @@ def create_app(auto_open_camera: bool = True) -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=list(allowed),
+        allow_methods=["GET", "POST", "PUT"],
+        allow_headers=["Content-Type"],
     )
 
     app.include_router(api_router)
