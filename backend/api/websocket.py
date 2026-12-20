@@ -1,3 +1,4 @@
+from backend.config import config
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +13,10 @@ ws_router = APIRouter()
 
 @ws_router.websocket("/ws/video")
 async def video_stream(websocket: WebSocket) -> None:
+    origin = websocket.headers.get("origin")
+    if origin is not None and origin not in config.allowed_origins:
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     pipeline: VideoPipeline | None = getattr(websocket.app.state, "pipeline", None)
     if pipeline is None:
