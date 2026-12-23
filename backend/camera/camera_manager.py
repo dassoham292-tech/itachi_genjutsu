@@ -86,6 +86,7 @@ class CameraManager:
                 return False, None
             self._fail_count = 0
             self._connected = True
+            return True, cv2.flip(frame, 1)
 
     def list_cameras(self, max_index: int = 4) -> list[dict[str, Any]]:
         cameras: list[dict[str, Any]] = []
