@@ -11,17 +11,7 @@ from backend.config import config
 from backend.core.pipeline import VideoPipeline
 from fastapi.responses import JSONResponse
 
-    # ... inside create_app, after `app = FastAPI(...)`:
-    allowed = set(config.allowed_origins)
 
-    @app.middleware("http")
-    async def block_foreign_origins(request, call_next):
-        origin = request.headers.get("origin")
-        if origin is not None and origin not in allowed:
-            return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
-        return await call_next(request)
-
-   
 def create_app(auto_open_camera: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -38,7 +28,15 @@ def create_app(auto_open_camera: bool = True) -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+    allowed = set(config.allowed_origins)
 
+    @app.middleware("http")
+    async def block_foreign_origins(request, call_next):
+        origin = request.headers.get("origin")
+        if origin is not None and origin not in allowed:
+            return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+        return await call_next(request)
+        
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(allowed),
