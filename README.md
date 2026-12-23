@@ -13,7 +13,7 @@ Local-first real-time computer vision and graphics application inspired by Itach
 ### 1. Backend
 
 ```powershell
-cd kuro
+
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 .\.venv\Scripts\python.exe scripts\generate_assets.py
@@ -29,7 +29,7 @@ Run the backend server:
 ### 2. Frontend
 
 ```powershell
-cd kuro\frontend
+cd frontend
 npm install
 npm run dev
 ```
