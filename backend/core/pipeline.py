@@ -127,9 +127,7 @@ class VideoPipeline:
             if self._cfg.enable_virtual_cam:
                 self.virtual_cam.start(w, h, self._cfg.target_fps)
             self.segmenter.reset_temporal_state()
-            self.segmenter.reset_temporal_state()
             self._commands.put("reset")   # controller.reset() also clears the compositor and sets state
-            return True
             return True
         self.state_manager.set_state(AppState.ERROR, error=f"Failed to open camera {index}")
         return False
@@ -242,6 +240,7 @@ class VideoPipeline:
             try:
                 ok, frame = self.camera.read()
                 if not ok or frame is None:
+                    self._drain_commands(None, None)                    
                     time.sleep(0.03)
                     continue
     
