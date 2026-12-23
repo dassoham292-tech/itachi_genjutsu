@@ -1,10 +1,10 @@
-from backend.config import config
+
 from __future__ import annotations
 
 import asyncio
 import base64
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-
+from backend.config import config
 from backend.core.pipeline import VideoPipeline
 from backend.utils.logging import logger
 
